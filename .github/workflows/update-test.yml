@@ -1,0 +1,28 @@
+name: Update test
+# Run by hand after two releases exist: installs the older one and checks it updates itself to the newest.
+on:
+  workflow_dispatch:
+    inputs:
+      from_version:
+        description: Older version to install first (e.g. 1.0.0)
+        required: true
+
+jobs:
+  update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Install the older release
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download "v${{ inputs.from_version }}" --pattern "*Setup*.exe" --dir old
+          $setup = Get-ChildItem old -Filter "*Setup*.exe" | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+      - run: node test/update-cycle.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: update-test, path: "update-*" }

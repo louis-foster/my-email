@@ -1,0 +1,45 @@
+name: Test
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: xvfb-run -a node test/e2e.js
+        env: { E2E_OUT: e2e-out }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-e2e, path: e2e-out/*.png }
+
+  windows:
+    # Builds the real installer, installs it silently, and runs the same test against the installed app.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx electron-builder --win --x64 --publish never
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter "*Setup*.exe" | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\my-email\My Email.exe"
+          if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          "E2E_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Get-ChildItem "$env:USERPROFILE\Desktop" | Where-Object Name -like "My Email*"
+      - run: node test/e2e.js
+        env: { E2E_OUT: e2e-out }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-e2e, path: e2e-out/*.png }

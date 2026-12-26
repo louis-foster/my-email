@@ -1,0 +1,24 @@
+{
+  "name": "my-email",
+  "version": "1.0.0",
+  "description": "A simple, large-print Gmail app",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "e2e": "node test/e2e.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "keywords": [],
+  "author": "Louis Foster",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "productName": "My Email"
+}

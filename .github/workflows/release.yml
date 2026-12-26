@@ -1,0 +1,29 @@
+name: Release
+# Push a tag like v1.0.1 (matching package.json "version") to publish a new version.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - name: Add the Google sign-in details (from repository secrets)
+        shell: pwsh
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          if (-not $env:CLIENT_ID) { throw "Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET repository secrets first." }
+          @{ clientId = $env:CLIENT_ID; clientSecret = $env:CLIENT_SECRET } | ConvertTo-Json | Out-File -Encoding utf8NoBOM build/oauth.json
+      - run: npx electron-builder --win --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

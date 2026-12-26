@@ -1,0 +1,34 @@
+appId: app.myemail.desktop
+productName: My Email
+copyright: Family use
+directories:
+  output: dist
+  buildResources: build
+files:
+  - package.json
+  - src/**
+extraResources:
+  # Written by the release workflow from GitHub secrets; never committed.
+  - from: build/
+    to: .
+    filter: [oauth.json]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # The installer is not code-signed, so updates must not demand a signature.
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: My Email
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: louis-foster
+  repo: my-email
+  releaseType: release
