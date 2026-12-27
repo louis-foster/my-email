@@ -20,8 +20,8 @@ mark unread, delete with "Put it back", and in-app updates.
 - GitHub Actions builds the Windows installer, installs it, and runs the same test on the installed app.
 
 ## Releasing a new version
-1. Change `version` in `package.json` (e.g. `1.0.1`) and commit.
-2. Push a tag with the same number: `git tag v1.0.1 && git push origin v1.0.1`.
-3. The Release workflow builds the installer and publishes it; installed copies offer the update.
+1. Change `version` in `package.json` (e.g. `1.0.1`) and push to `main`.
+2. The Release workflow sees the new version, builds the installer, and publishes release `v1.0.1`
+   (it creates the tag itself). Installed copies then offer the update.
 
 Needs repository secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (a Google Cloud "Desktop app" OAuth client).

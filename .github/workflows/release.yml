@@ -1,29 +1,53 @@
 name: Release
-# Push a tag like v1.0.1 (matching package.json "version") to publish a new version.
+# A release happens when the "version" in package.json goes up on main.
+# If a release with that version's tag (e.g. v1.0.1) already exists, nothing is published.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Is this version new?
+        id: ver
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          gh release view "v$v" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) { "new=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "v$v is already released; nothing to do." }
+          else { "new=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "Releasing v$v." }
+          exit 0
       - uses: actions/setup-node@v4
+        if: steps.ver.outputs.new == 'true'
         with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm test
+      - if: steps.ver.outputs.new == 'true'
+        run: npm ci
+      - if: steps.ver.outputs.new == 'true'
+        run: npm test
       - name: Add the Google sign-in details (from repository secrets)
+        if: steps.ver.outputs.new == 'true'
         shell: pwsh
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
-          if (-not $env:CLIENT_ID) { throw "Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET repository secrets first." }
+          if (-not $env:CLIENT_ID -or -not $env:CLIENT_SECRET) { throw "Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET repository secrets first." }
           @{ clientId = $env:CLIENT_ID; clientSecret = $env:CLIENT_SECRET } | ConvertTo-Json | Out-File -Encoding utf8NoBOM build/oauth.json
-      - run: npx electron-builder --win --x64 --publish always
+      - name: Build and publish (creates the v-tag and the release)
+        if: steps.ver.outputs.new == 'true'
+        run: npx electron-builder --win --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
