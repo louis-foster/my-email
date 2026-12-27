@@ -77,9 +77,16 @@ const call = async (name, ...args) => {
   throw err;
 };
 
+const SIGNIN_ERRORS = {
+  NO_GMAIL_PERMISSION: 'Google did not let My Email see your email. Click "Sign in with Google" again. On the last Google page, tick the box about reading and sending your Gmail, then click Continue.',
+  SIGN_IN_CANCELLED: 'Sign-in was stopped on the Google page. Click "Sign in with Google" to try again.',
+  OFFLINE: 'Your computer is not connected to the internet. Check the internet is on, then click "Sign in with Google" again.',
+  SIGN_IN_FAILED: 'Sign-in did not finish. Click "Sign in with Google" to try again. If it happens again, ask Louis to help.',
+};
+
 const failed = (err) => {
   if (err.code === 'OFFLINE') return set({ offline: true });
-  if (err.code === 'SIGNED_OUT') return set({ phase: 'signin', compose: null, dialog: null });
+  if (err.code === 'SIGNED_OUT') return set({ phase: 'signin', compose: null, dialog: null, toast: null });
   if (err.code === 'NOT_SAFE') {
     return set({ dialog: { kind: 'info', title: 'This file can\u2019t be opened here', text: 'To keep your computer safe, My Email only opens photos and documents. Ask Louis if you need this file.' } });
   }
@@ -403,14 +410,13 @@ const actions = {
   later: () => set({ updateReady: null }),
   retry: () => { set({ offline: false }); start(); },
   signIn: async () => {
-    set({ phase: 'waiting' });
+    set({ phase: 'waiting', signinError: null });
     try {
       const account = await call('signIn');
       set({ phase: 'ready', account });
       await Promise.all([refreshFolders(), loadView(INBOX_VIEW), refreshUnread()]);
     } catch (err) {
-      set({ phase: 'signin' });
-      if (err.code !== 'SIGNED_OUT') failed(err);
+      set({ phase: 'signin', signinError: SIGNIN_ERRORS[err.code] || SIGNIN_ERRORS.SIGN_IN_FAILED });
     }
   },
   closeSettings: () => set({ phase: 'ready', settingsDraft: null }),
@@ -635,6 +641,7 @@ const fullHtml = () => {
   }
   return `<div class="full"><h1>Welcome to My Email</h1><p>My Email needs you to sign in to your Gmail.
     If you are not sure, ask Louis to help. You only need to do this once.</p>
+    ${state.signinError ? `<p class="signin-error" role="alert">${esc(state.signinError)}</p>` : ''}
     <button class="btn go" data-act="signIn">Sign in with Google</button></div>`;
 };
 

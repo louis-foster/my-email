@@ -383,6 +383,12 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await fetch(`${base}/__revoke`);
     await folder('Sent').click();
     await page.getByText('Welcome to My Email').waitFor({ timeout: 15000 });
+    // She leaves Google's Gmail box unticked: the app says so plainly and stays signed out.
+    await fetch(`${base}/__scope?s=${encodeURIComponent('openid email')}`);
+    await page.getByRole('button', { name: 'Sign in with Google' }).click();
+    await page.getByText('tick the box about reading and sending your Gmail').waitFor({ timeout: 15000 });
+    await shot('signin-no-permission');
+    await fetch(`${base}/__scope`);
     await page.getByRole('button', { name: 'Sign in with Google' }).click();
     await page.locator('#list .row').first().waitFor({ timeout: 15000 });
   });
@@ -396,7 +402,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   });
 
   await step('No errors were logged by the app', async () => {
-    const errs = readLog().filter((x) => x.action === 'error' && !['OFFLINE', 'SIGNED_OUT', 'NOT_SAFE'].includes(x.code));
+    const errs = readLog().filter((x) => x.action === 'error' && !['OFFLINE', 'SIGNED_OUT', 'NOT_SAFE', 'NO_GMAIL_PERMISSION'].includes(x.code));
     assert(!errs.length, JSON.stringify(errs).slice(0, 400));
   });
 

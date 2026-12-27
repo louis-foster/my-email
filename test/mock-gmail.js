@@ -160,7 +160,7 @@ const createMock = () => {
         if (!state.codes.has(form.get('code')) || !form.get('code_verifier') || !form.get('client_secret')) return send(res, 400, { error: 'invalid_grant' });
         state.revoked = false;
         state.accessToken = `mock-access-${Date.now()}`;
-        return send(res, 200, { access_token: state.accessToken, refresh_token: state.refreshToken, expires_in: state.ttl, token_type: 'Bearer' });
+        return send(res, 200, { access_token: state.accessToken, refresh_token: state.refreshToken, expires_in: state.ttl, token_type: 'Bearer', scope: state.scope || 'https://www.googleapis.com/auth/gmail.modify' });
       }
       if (form.get('grant_type') === 'refresh_token') {
         if (state.revoked || form.get('refresh_token') !== state.refreshToken) return send(res, 400, { error: 'invalid_grant' });
@@ -170,6 +170,7 @@ const createMock = () => {
       }
       return send(res, 400, { error: 'unsupported_grant_type' });
     }
+    if (p === '/__scope') { state.scope = url.searchParams.get('s') || null; return send(res, 200, {}); }
     if (p === '/__revoke') { state.revoked = true; state.accessToken = 'revoked'; return send(res, 200, {}); }
     if (p === '/__expire') { state.accessToken = `mock-access-${Date.now()}-new`; return send(res, 200, {}); }
 

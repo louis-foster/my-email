@@ -52,10 +52,20 @@ const tempDir = () => {
 };
 
 const errorCode = (err) => {
-  if (err.code === 'SIGNED_OUT' || err.code === 'TOO_BIG' || err.code === 'NOT_SAFE') return err.code;
+  if (['SIGNED_OUT', 'TOO_BIG', 'NOT_SAFE', 'NO_GMAIL_PERMISSION', 'SIGN_IN_CANCELLED', 'SIGN_IN_FAILED'].includes(err.code)) return err.code;
   if (err.status === 401 || err.status === 403) return 'SIGNED_OUT';
   if (err instanceof TypeError || /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH/i.test(String(err.message) + String(err.cause))) return 'OFFLINE';
   return 'FAILED';
+};
+
+// A small log in her app folder (%APPDATA%\\My Email\\my-email.log) so Louis can see what went wrong.
+// It holds error messages only: no email content and no sign-in tokens.
+const appLog = (entry) => {
+  try {
+    const file = path.join(userDir(), 'my-email.log');
+    const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').slice(-300).join('\n') : '';
+    fs.writeFileSync(file, `${old}${new Date().toISOString()} v${app.getVersion()} ${entry}\n`);
+  } catch { /* logging must never break the app */ }
 };
 
 const getToken = async () => {
@@ -153,8 +163,15 @@ const handlers = {
     if (!oauth) throw Object.assign(new Error('NOT_CONFIGURED'), { code: 'NOT_CONFIGURED' });
     const got = await auth.signIn({ ...oauth, authUrl: GOOGLE.authUrl, tokenUrl: GOOGLE.tokenUrl, openExternal });
     tokens = got;
+    try {
+      account = (await gmail.profile()).emailAddress;
+    } catch (err) {
+      tokens = null;
+      const code = errorCode(err);
+      throw Object.assign(new Error(`after sign-in, reading Gmail failed: ${String(err.message).slice(0, 300)}`),
+        { code: code === 'OFFLINE' ? 'OFFLINE' : err.status === 403 ? 'NO_GMAIL_PERMISSION' : 'SIGN_IN_FAILED' });
+    }
     store.saveTokens(tokens);
-    account = (await gmail.profile()).emailAddress;
     if (win) win.focus();
     return account;
   },
@@ -289,6 +306,7 @@ const registerHandlers = () =>
         const code = errorCode(err);
         if (env.MYEMAIL_TEST_LOG) testLog({ action: 'error', handler: name, code, message: String(err.message).slice(0, 500) });
         else console.error(name, err);
+        if (code !== 'OFFLINE') appLog(`${name} ${code}: ${String(err.message).slice(0, 500)}`);
         return { ok: false, code };
       }
     }));

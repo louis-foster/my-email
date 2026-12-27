@@ -6,6 +6,8 @@ const crypto = require('crypto');
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 
+const fail = (code, detail = '') => Object.assign(new Error(detail ? `${code} ${detail}` : code), { code });
+
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 const DONE_PAGE = (ok) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>My Email</title></head>
@@ -28,7 +30,11 @@ const signIn = ({ clientId, clientSecret, authUrl, tokenUrl, openExternal, fetch
       res.end(DONE_PAGE(Boolean(ok)));
       server.close();
       clearTimeout(timer);
-      if (!ok) { reject(new Error(url.searchParams.get('error') || 'SIGN_IN_FAILED')); return; }
+      if (!ok) {
+        const why = url.searchParams.get('error');
+        reject(why === 'access_denied' ? fail('SIGN_IN_CANCELLED') : fail('SIGN_IN_FAILED', why || 'no code'));
+        return;
+      }
       try {
         const tokenRes = await fetchImpl(tokenUrl, {
           method: 'POST',
@@ -38,12 +44,17 @@ const signIn = ({ clientId, clientSecret, authUrl, tokenUrl, openExternal, fetch
             code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri,
           }).toString(),
         });
-        const tokens = await tokenRes.json();
-        if (!tokenRes.ok || !tokens.refresh_token) reject(new Error(`TOKEN_EXCHANGE_FAILED ${JSON.stringify(tokens)}`));
+        const tokens = await tokenRes.json().catch(() => ({}));
+        // Only Google's error words go into the message, never a token.
+        const googleSaid = `${tokenRes.status} ${tokens.error || ''} ${tokens.error_description || ''}`.trim();
+        const granted = String(tokens.scope || SCOPE).split(' ');
+        if (!tokenRes.ok) reject(fail('SIGN_IN_FAILED', `token exchange: ${googleSaid}`));
+        else if (!granted.includes(SCOPE)) reject(fail('NO_GMAIL_PERMISSION', `granted: ${granted.join(' ')}`));
+        else if (!tokens.refresh_token) reject(fail('SIGN_IN_FAILED', 'Google sent no refresh token'));
         else resolve({ ...tokens, expires_at: Date.now() + (tokens.expires_in || 3600) * 1000 });
-      } catch (e) { reject(e); }
+      } catch (e) { reject(fail('SIGN_IN_FAILED', String(e.message))); }
     });
-    const timer = setTimeout(() => { server.close(); reject(new Error('SIGN_IN_TIMEOUT')); }, timeoutMs);
+    const timer = setTimeout(() => { server.close(); reject(fail('SIGN_IN_FAILED', 'timed out')); }, timeoutMs);
     server.listen(0, '127.0.0.1', () => {
       redirectUri = `http://127.0.0.1:${server.address().port}/callback`;
       const params = new URLSearchParams({
