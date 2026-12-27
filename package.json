@@ -1,6 +1,6 @@
 {
   "name": "my-email",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A simple, large-print Gmail app",
   "main": "src/main/main.js",
   "scripts": {
