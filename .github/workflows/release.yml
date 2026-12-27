@@ -26,8 +26,8 @@ jobs:
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          gh release view "v$v" --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -eq 0) { "new=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "v$v is already released; nothing to do." }
+          $draft = gh release view "v$v" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0 -and $draft -eq 'false') { "new=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "v$v is already released; nothing to do." }
           else { "new=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "Releasing v$v." }
           exit 0
       - uses: actions/setup-node@v4
@@ -46,8 +46,27 @@ jobs:
         run: |
           if (-not $env:CLIENT_ID -or -not $env:CLIENT_SECRET) { throw "Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET repository secrets first." }
           @{ clientId = $env:CLIENT_ID; clientSecret = $env:CLIENT_SECRET } | ConvertTo-Json | Out-File -Encoding utf8NoBOM build/oauth.json
-      - name: Build and publish (creates the v-tag and the release)
+      # Make the release as a draft first, so the uploads below all go into one release.
+      - name: Create a draft release
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          gh release view "v$v" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create "v$v" --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "My Email $v" --notes "My Email version $v." }
+          exit 0
+      - name: Build and upload the installer
         if: steps.ver.outputs.new == 'true'
         run: npx electron-builder --win --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check every file is there, then publish
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $names = gh release view "v$v" --repo "${{ github.repository }}" --json assets --jq '.assets[].name'
+          foreach ($need in @('latest.yml', "My-Email-Setup-$v.exe", "My-Email-Setup-$v.exe.blockmap")) { if ($names -notcontains $need) { throw "Missing $need in the release" } }
+          gh release edit "v$v" --repo "${{ github.repository }}" --draft=false --latest

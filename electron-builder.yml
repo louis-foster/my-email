@@ -31,4 +31,4 @@ publish:
   provider: github
   owner: louis-foster
   repo: my-email
-  releaseType: release
+  releaseType: draft
