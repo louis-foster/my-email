@@ -18,7 +18,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   fs.rmSync(LOG, { force: true });
   const app = await electron.launch({ executablePath: exe, env: { ...process.env, MYEMAIL_TEST_LOG: LOG } });
   const page = await app.firstWindow();
-  await page.getByText('A new version of My Email is ready').waitFor({ timeout: 180000 });
+  await page.getByText('A new version of My Email is ready').waitFor({ timeout: 180000 })
+    .catch((e) => { console.error('No update banner. App log:', fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '(none)'); throw e; });
   await page.screenshot({ path: 'update-banner.png' });
   console.log(fs.readFileSync(LOG, 'utf8'));
   await page.getByRole('button', { name: 'Install now' }).click();

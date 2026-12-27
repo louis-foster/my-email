@@ -677,15 +677,16 @@ const render = () => {
          <div id="overlay"></div><div id="toast"></div>`
       : mode === 'settings'
         ? `<div class="topbar"><div class="appname">✉️ My Email</div><button class="tb primary right" data-act="closeSettings"><span class="ic">⬅️</span>Back to emails</button></div>
-           <div class="main" id="settings"></div><div id="overlay"></div><div id="toast"></div>`
-        : '<div class="main" id="full"></div><div id="overlay"></div><div id="toast"></div>';
+           <div id="bars"></div><div class="main" id="settings"></div><div id="overlay"></div><div id="toast"></div>`
+        : '<div id="bars"></div><div class="main" id="full"></div><div id="overlay"></div><div id="toast"></div>';
   }
   setHtml(document.getElementById('overlay'), dialogHtml());
   setHtml(document.getElementById('toast'), toastHtml());
+  // The update bar shows on every screen, so a copy stuck on sign-in can still be fixed by an update.
+  setHtml(document.getElementById('bars'), barsHtml());
   if (mode === 'full') return setHtml(document.getElementById('full'), fullHtml());
   if (mode === 'settings') return setHtml(document.getElementById('settings'), settingsHtml());
   setHtml(document.getElementById('top'), topbarHtml());
-  setHtml(document.getElementById('bars'), barsHtml());
   if (setHtml(document.getElementById('find'), findHtml())) document.getElementById('q').value = state.searchText;
   setHtml(document.getElementById('folders'), foldersHtml());
   setHtml(document.getElementById('list'), listHtml());

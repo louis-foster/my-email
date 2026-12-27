@@ -388,6 +388,10 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await page.getByRole('button', { name: 'Sign in with Google' }).click();
     await page.getByText('tick the box about reading and sending your Gmail').waitFor({ timeout: 15000 });
     await shot('signin-no-permission');
+    // An update can still arrive while she is on this screen.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('update-ready', '1.0.9'));
+    await page.getByText('A new version of My Email is ready').waitFor();
+    await page.getByRole('button', { name: 'Later' }).click();
     await fetch(`${base}/__scope`);
     await page.getByRole('button', { name: 'Sign in with Google' }).click();
     await page.locator('#list .row').first().waitFor({ timeout: 15000 });
