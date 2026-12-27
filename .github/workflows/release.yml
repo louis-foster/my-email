@@ -26,8 +26,9 @@ jobs:
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          $draft = gh release view "v$v" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>$null
-          if ($LASTEXITCODE -eq 0 -and $draft -eq 'false') { "new=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "v$v is already released; nothing to do." }
+          # Done only if the release is published and holds latest.yml (the file the Update button reads).
+          $done = gh release view "v$v" --repo "${{ github.repository }}" --json isDraft,assets --jq '(.isDraft | not) and ([.assets[].name] | index("latest.yml") != null)' 2>$null
+          if ($LASTEXITCODE -eq 0 -and $done -eq 'true') { "new=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "v$v is already released; nothing to do." }
           else { "new=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Host "Releasing v$v." }
           exit 0
       - uses: actions/setup-node@v4
@@ -53,9 +54,10 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          gh release view "v$v" --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create "v$v" --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "My Email $v" --notes "My Email version $v." }
-          exit 0
+          $draft = gh release view "v$v" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) { if ($draft -eq 'false') { Write-Host "v$v is incomplete; making it a draft to finish it."; gh release edit "v$v" --repo "${{ github.repository }}" --draft=true } }
+          else { gh release create "v$v" --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "My Email $v" --notes "My Email version $v." }
+          exit $LASTEXITCODE
       - name: Build and upload the installer
         if: steps.ver.outputs.new == 'true'
         run: npx electron-builder --win --x64 --publish always
