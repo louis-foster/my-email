@@ -52,7 +52,7 @@ const signIn = ({ clientId, clientSecret, authUrl, tokenUrl, openExternal, fetch
         else if (!granted.includes(SCOPE)) reject(fail('NO_GMAIL_PERMISSION', `granted: ${granted.join(' ')}`));
         else if (!tokens.refresh_token) reject(fail('SIGN_IN_FAILED', 'Google sent no refresh token'));
         else resolve({ ...tokens, expires_at: Date.now() + (tokens.expires_in || 3600) * 1000 });
-      } catch (e) { reject(fail('SIGN_IN_FAILED', String(e.message))); }
+      } catch (e) { reject(fail('SIGN_IN_FAILED', [e.message, e.cause && (e.cause.code || e.cause.message)].filter(Boolean).join(' | '))); }
     });
     const timer = setTimeout(() => { server.close(); reject(fail('SIGN_IN_FAILED', 'timed out')); }, timeoutMs);
     server.listen(0, '127.0.0.1', () => {

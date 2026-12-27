@@ -1,7 +1,14 @@
 // Electron main process: the window, Google sign-in, and the bridge between the screen and Gmail.
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, Menu, net } = require('electron');
+
+// All requests to Google go through Electron's own (Chrome's) networking, which uses Windows'
+// certificates and proxy settings. Node's built-in fetch failed on a real Windows laptop.
+const webFetch = (url, opts) => net.fetch(url, opts);
+
+// Error text for the log, including the underlying reason Node or Chrome gave.
+const describe = (err) => [err && err.message, err && err.cause && (err.cause.code || err.cause.message)].filter(Boolean).join(' | ');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -54,7 +61,7 @@ const tempDir = () => {
 const errorCode = (err) => {
   if (['SIGNED_OUT', 'TOO_BIG', 'NOT_SAFE', 'NO_GMAIL_PERMISSION', 'SIGN_IN_CANCELLED', 'SIGN_IN_FAILED'].includes(err.code)) return err.code;
   if (err.status === 401 || err.status === 403) return 'SIGNED_OUT';
-  if (err instanceof TypeError || /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH/i.test(String(err.message) + String(err.cause))) return 'OFFLINE';
+  if (err instanceof TypeError || /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|net::ERR_(INTERNET_DISCONNECTED|CONNECTION_REFUSED|CONNECTION_RESET|CONNECTION_CLOSED|CONNECTION_TIMED_OUT|TIMED_OUT|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|NETWORK_CHANGED|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|PROXY_CONNECTION_FAILED|NETWORK_IO_SUSPENDED)/i.test(String(err.message) + String(err.cause))) return 'OFFLINE';
   return 'FAILED';
 };
 
@@ -78,7 +85,7 @@ const getToken = async () => {
 const forceRefresh = async () => {
   if (env.MYEMAIL_STATIC_TOKEN) return env.MYEMAIL_STATIC_TOKEN;
   try {
-    const fresh = await auth.refresh({ ...oauth, tokenUrl: GOOGLE.tokenUrl, refreshToken: tokens.refresh_token });
+    const fresh = await auth.refresh({ ...oauth, tokenUrl: GOOGLE.tokenUrl, refreshToken: tokens.refresh_token, fetchImpl: webFetch });
     tokens = { ...tokens, ...fresh };
     store.saveTokens(tokens);
     return tokens.access_token;
@@ -161,7 +168,7 @@ const handlers = {
 
   signIn: async () => {
     if (!oauth) throw Object.assign(new Error('NOT_CONFIGURED'), { code: 'NOT_CONFIGURED' });
-    const got = await auth.signIn({ ...oauth, authUrl: GOOGLE.authUrl, tokenUrl: GOOGLE.tokenUrl, openExternal });
+    const got = await auth.signIn({ ...oauth, authUrl: GOOGLE.authUrl, tokenUrl: GOOGLE.tokenUrl, openExternal, fetchImpl: webFetch });
     tokens = got;
     try {
       account = (await gmail.profile()).emailAddress;
@@ -306,7 +313,7 @@ const registerHandlers = () =>
         const code = errorCode(err);
         if (env.MYEMAIL_TEST_LOG) testLog({ action: 'error', handler: name, code, message: String(err.message).slice(0, 500) });
         else console.error(name, err);
-        if (code !== 'OFFLINE') appLog(`${name} ${code}: ${String(err.message).slice(0, 500)}`);
+        if (code !== 'OFFLINE') appLog(`${name} ${code}: ${describe(err).slice(0, 500)}`);
         return { ok: false, code };
       }
     }));
@@ -329,6 +336,18 @@ const createWindow = () => {
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
 };
 
+// Self-test for Louis's helper: "My Email.exe" --self-test checks this copy can reach Google's
+// sign-in and Gmail servers from inside the app, writes the answer to my-email.log, and closes.
+const selfTest = async () => {
+  const tryOne = async (label, url, opts) => {
+    try { const r = await webFetch(url, opts); appLog(`self-test ${label}: reached, HTTP ${r.status}`); return true; } catch (err) { appLog(`self-test ${label}: FAILED ${describe(err)}`); return false; }
+  };
+  const a = await tryOne('Google sign-in server', GOOGLE.tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=self-test' });
+  const b = await tryOne('Gmail server', `${GOOGLE.api}/gmail/v1/users/me/profile`, {});
+  appLog(`self-test ${a && b ? 'PASSED' : 'FAILED'} (sign-in details present: ${Boolean(oauth)})`);
+  app.exit(0);
+};
+
 app.whenReady().then(() => {
   store = createStore({ dir: userDir(), safeStorage, allowPlaintext: env.MYEMAIL_ALLOW_PLAINTEXT === '1' });
   oauth = loadOAuthConfig([
@@ -336,8 +355,9 @@ app.whenReady().then(() => {
     path.join(__dirname, '..', '..', 'oauth.json'),
     path.join(userDir(), 'oauth.json'),
   ]);
+  if (process.argv.includes('--self-test')) { selfTest(); return; }
   tokens = store.loadTokens();
-  gmail = createGmail({ base: GOOGLE.api, getToken, refreshToken: forceRefresh });
+  gmail = createGmail({ base: GOOGLE.api, getToken, refreshToken: forceRefresh, fetchImpl: webFetch });
   registerHandlers();
   createWindow();
   updates = setupUpdates({ app, send: (ch, v) => win && win.webContents.send(ch, v), log: testLog });
