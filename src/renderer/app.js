@@ -184,17 +184,24 @@ const openCompose = (draft) => {
     suggestions: [],
   });
   loadRecipients();
-  setTimeout(() => {
-    const target = draft && draft.to && draft.to.length ? document.getElementById('c-text') : document.getElementById('c-to');
-    if (target) { target.focus(); if (target.setSelectionRange) target.setSelectionRange(0, 0); target.scrollTop = 0; }
-  }, 0);
+  // Put the cursor where she starts typing: the To box, or the top of the message for a reply.
+  // Only the reply's message box gets its cursor moved, and only once, before any typing.
+  const target = draft && draft.to && draft.to.length ? document.getElementById('c-text') : document.getElementById('c-to');
+  if (target) {
+    target.focus();
+    if (target.tagName === 'TEXTAREA') { target.setSelectionRange(0, 0); target.scrollTop = 0; }
+  }
 };
 
 const setCompose = (patch) => set({ compose: state.compose ? { ...state.compose, ...patch } : null });
 
 const loadRecipients = async () => {
   if (state.recipients.length) return;
-  try { state = { ...state, recipients: await call('recipients') }; } catch (err) { if (err.code !== 'OFFLINE') console.error(err); }
+  try {
+    state = { ...state, recipients: await call('recipients') };
+    // She may have started typing while the list was loading: show suggestions for what is there now.
+    if (state.compose && state.compose.toInput) { state = { ...state, suggestions: suggestFor(state.compose.toInput), sugIndex: 0 }; renderComposeParts(); }
+  } catch (err) { if (err.code !== 'OFFLINE') console.error(err); }
 };
 
 const suggestFor = (text) => {
@@ -337,9 +344,9 @@ const actions = {
         removeFromList(id);
         return showToast('Draft thrown away.');
       }
-      await call('trash', id);
+      const { restore } = await call('trash', id);
       removeFromList(id);
-      showToast('Email moved to Deleted.', { type: 'untrash', id });
+      showToast('Email moved to Deleted.', { type: 'untrash', id, restore });
       refreshUnread();
     } catch (err) { failed(err); }
   },
@@ -357,7 +364,7 @@ const actions = {
     set({ toast: null });
     if (!undo) return;
     try {
-      if (undo.type === 'untrash') await call('untrash', undo.id);
+      if (undo.type === 'untrash') await call('untrash', undo.id, undo.restore);
       if (undo.type === 'move') await call('move', undo.id, undo.from, undo.target);
       showToast('Put back.');
       loadView(state.view, { keepSelection: true });

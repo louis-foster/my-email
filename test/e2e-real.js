@@ -218,6 +218,10 @@ const waitFor = async (fn, what, ms = 90000) => {
     assert(m.labelIds.includes('UNREAD'), 'not unread in Gmail');
   });
 
+  // Gmail files mail you send yourself under Sent only. Put the test email in the Inbox,
+  // as if it had arrived from someone else, so the Inbox actions can be tested on it.
+  await api('POST', `/messages/${original.id}/modify`, { addLabelIds: ['INBOX'], removeLabelIds: [] });
+
   await step('Move to a folder and put it back', async () => {
     await folder('Inbox').click();
     await waitFor(async () => (await subjRow(`${TAG} photo`).count()) > 0, 'test email in Inbox list', 60000);

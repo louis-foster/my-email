@@ -226,8 +226,8 @@ const createMock = () => {
     }
     if ((m = /^\/messages\/([^/]+)\/untrash$/.exec(api))) {
       const msg = byId(m[1]);
+      // Like real Gmail: only the TRASH label goes; the email does not return to the Inbox by itself.
       msg.labelIds = msg.labelIds.filter((l) => l !== 'TRASH');
-      if (msg.labelIds.includes('CATEGORY_PERSONAL') || msg.labelIds.includes('CATEGORY_UPDATES')) msg.labelIds.push('INBOX');
       return send(res, 200, apiMessage(msg, 'minimal'));
     }
     if (api === '/messages/send' && isUpload) {

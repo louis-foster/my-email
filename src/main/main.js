@@ -170,8 +170,21 @@ const handlers = {
   get: (id) => gmail.get(id),
   markRead: (id) => gmail.markRead(id),
   markUnread: (id) => gmail.markUnread(id),
-  trash: (id) => gmail.trash(id),
-  untrash: (id) => gmail.untrash(id),
+  // Remember where each deleted email was (kept on her computer), so "Put it back" works
+  // the same straight away or from the Deleted folder weeks later.
+  trash: async (id) => {
+    const res = await gmail.trash(id);
+    const { trashed = {} } = store.loadSettings();
+    const recent = Object.entries({ ...trashed, [id]: res.restore }).slice(-500);
+    store.saveSettings({ trashed: Object.fromEntries(recent) });
+    return res;
+  },
+  untrash: async (id, restore) => {
+    const { trashed = {} } = store.loadSettings();
+    const res = await gmail.untrash(id, restore || trashed[id]);
+    store.saveSettings({ trashed: Object.fromEntries(Object.entries(trashed).filter(([k]) => k !== id)) });
+    return res;
+  },
   move: (id, fromView, target) => gmail.move(id, fromView, target),
   deleteDraft: (draftId) => gmail.deleteDraft(draftId),
 

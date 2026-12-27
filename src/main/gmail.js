@@ -141,8 +141,25 @@ const createGmail = ({ base, getToken, refreshToken, fetchImpl = fetch }) => {
 
   const markRead = (id) => modify(id, [], ['UNREAD']);
   const markUnread = (id) => modify(id, ['UNREAD'], []);
-  const trash = (id) => call('POST', `${api}/messages/${id}/trash`);
-  const untrash = (id) => call('POST', `${api}/messages/${id}/untrash`);
+  // Real Gmail takes an email out of the Inbox when it is deleted, and does NOT put it back
+  // when it is taken out of the Bin. So remember where it was, and put it back there ourselves.
+  const KEEP_ON_RESTORE = (l) => l === 'INBOX' || l.startsWith('Label_');
+  const trash = async (id) => {
+    const before = await call('GET', `${api}/messages/${id}`, { query: { format: 'minimal' } });
+    await call('POST', `${api}/messages/${id}/trash`);
+    return { restore: (before.labelIds || []).filter(KEEP_ON_RESTORE) };
+  };
+  const untrash = async (id, restore) => {
+    const after = await call('POST', `${api}/messages/${id}/untrash`);
+    const has = (after && after.labelIds) || [];
+    // Without a record (rescued from the Deleted folder), anything not in Sent, Drafts or one of
+    // her folders goes back to the Inbox, so it never disappears into All Mail.
+    const target = restore && restore.length ? restore
+      : has.some((l) => l === 'SENT' || l === 'DRAFT' || l.startsWith('Label_')) ? [] : ['INBOX'];
+    const add = target.filter((l) => !has.includes(l));
+    if (add.length) await modify(id, add, []);
+    return { restoredTo: target };
+  };
 
   // Move like Outlook: the email leaves the folder it is in and lands in the target.
   const move = async (id, fromView, target) => {
